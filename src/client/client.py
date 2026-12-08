@@ -142,6 +142,7 @@ def main():
 
     init_message = incoming.get()
     my_id = -1
+    game_started = False
 
     if not init_message:
         print("No response recieved from server! Closing client connection...")
@@ -151,6 +152,7 @@ def main():
 
     if init_message.get("msg_type") == "CONNECTED":
         my_id = init_message.get("player_id")
+        game_started = init_message.get("game_started")
         print(f"Server connection confirmed! You are player {my_id}")
     else:
         print(init_message.get("msg"))
@@ -159,8 +161,13 @@ def main():
         connection_handler.join(timeout=2)
         sys.exit(0)
 
-    game_started = False
-    msg = None
+    if game_started:
+        msg = incoming.get()
+        while msg.get("msg_type") != "STATE_UPDATE":
+            print("ERROR: " + msg.get("msg"))
+            msg = incoming.get()
+        print("REJOINED GAME!")
+
     while not game_started:
         if my_id == 1:
             input("Press enter to start the game!")

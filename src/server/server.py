@@ -38,7 +38,7 @@ def parse_pre_game_requests(from_threads, to_clients, game):
         try:
             to_client = message
             player = game.add_player()
-            server_protocol.send_connected_msg(to_client, player.id)
+            server_protocol.send_connected_msg(to_client, player.id, False)
             to_clients[player.id] = to_client
             print(f"Player {player.id} joined!")
         except (ValueError, RuntimeError) as msg:
@@ -78,7 +78,7 @@ def parse_mid_game_requests(from_threads, to_clients, to_conn_handler, game):
         if isinstance(error_destination, int):
             server_protocol.send_error_msg(to_clients[error_destination], str(msg))
         elif error_destination == "listener":
-            server_protocol.send_error_msg(to_conn_handler, str(msg))
+            server_protocol.send_error_msg(to_conn_handler, str(msg), False, "listener")
         elif error_destination == "server":
             print(f"ERROR: {msg}")
         else:
@@ -122,7 +122,7 @@ def handle_connect_request(message, to_clients, game):
 
 def handle_connected_notif(message, output, to_clients, game):
     player_id = message.get("player_id")
-    server_protocol.send_connected_msg(output, player_id)
+    server_protocol.send_connected_msg(output, player_id, True)
 
     game.get_player(player_id).is_connected = True
 
@@ -134,7 +134,8 @@ def handle_connected_notif(message, output, to_clients, game):
 
         if not game.get_player(game.active_player).is_connected:
             game.advance_turn()
-            server_protocol.send_state_update(to_clients, game)
+
+    server_protocol.send_state_update(to_clients, game)
 
 def handle_disconnect_notif(message, to_clients, game):
     player_id = message.get("player_id")

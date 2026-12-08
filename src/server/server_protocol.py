@@ -17,10 +17,11 @@ def send_client_msg(client_socket, msg):
         raise ConnectionError(f"Failed to send message: {e}")
 
 
-def send_connected_msg(output, player_id):
+def send_connected_msg(output, player_id, game_started):
     msg = {
             "msg_type": "CONNECTED",
-            "player_id": player_id
+            "player_id": player_id,
+            "game_started" : game_started
         }
 
     if isinstance(output, queue.Queue):
@@ -47,7 +48,7 @@ def send_game_over(to_clients, game):
     for player in game.players:
             to_clients[player.id].put(msg)
 
-def send_error_msg(output, msg, ends_conn=False):
+def send_error_msg(output, msg, ends_conn=False, output_destination=None):
     error = {
         "msg_type": "ERROR",
         "msg": msg,
@@ -55,10 +56,13 @@ def send_error_msg(output, msg, ends_conn=False):
     }
 
     if isinstance(output, queue.Queue):
-        output.put(("server", error))
+        if output_destination == None:
+            output.put((error))
+        else:
+            output.put((output_destination, error))
 
     elif isinstance(output, socket.socket):
-        send_client_msg(output, msg)
+        send_client_msg(output, error)
 
     else:
         raise TypeError("Output must be a queue or socket.")

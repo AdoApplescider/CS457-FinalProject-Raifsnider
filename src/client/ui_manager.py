@@ -21,6 +21,8 @@ def ui_consumer(incoming, msg, my_id, stop):
             print(render_scoreboard(msg, my_id))
             stop.set()
             break
+        elif msg.get("msg_type") == "CONNECTED":
+            notification = "RECONNECTED TO SERVER SUCESSFULLY!"
         else:
             notification = f"ERROR: Unrecognized message type {msg.get("msg_type")} recieved."
         print(render_state(state, my_id, notification))

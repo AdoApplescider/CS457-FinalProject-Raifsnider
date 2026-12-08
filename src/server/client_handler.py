@@ -59,14 +59,15 @@ def client_handler(client_socket, from_server, to_server, stop):
 
             client_socket.settimeout(0.1)
 
-            send_connected_msg(client_socket, player_id)
-            send_connected_msg(to_server, player_id)
+            send_connected_msg(client_socket, player_id, True)
+            send_connected_msg(to_server, player_id, True)
 
     if client_socket is not None:
         client_socket.close()
 
 def process_server_msg(from_server, to_server, client_socket):
     msg = from_server.get()
+    print(msg)
     match msg.get("msg_type"):
         case "STATE_UPDATE" | "GAME_OVER" | "ERROR":
             send_client_msg(client_socket, msg)
