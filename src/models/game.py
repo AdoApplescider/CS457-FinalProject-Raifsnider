@@ -13,6 +13,7 @@ class Game:
         self.active_color = None
         self.active_type = None
         self.started = False
+        self.paused = False
         self.finished = False
 
 
@@ -48,6 +49,16 @@ class Game:
             raise ValueError("Invalid player ID")
 
         return player
+
+
+    def get_disconnected_player_ids(self):
+        disconnected_players = []
+
+        for player in self.players:
+            if not player.is_connected:
+                disconnected_players.append(player.id)
+
+        return disconnected_players
 
 
     def draw(self, player_id, amount=1):
@@ -132,15 +143,29 @@ class Game:
         else:
             self.advance_turn()
 
-    def _step(self, start_id, steps=1):
+
+    def _step(self, start_id):
+        steps = 1
         ids = [p.id for p in self.players]
         idx = ids.index(start_id)
         return ids[(idx + steps * self.turn_step) % len(ids)]
 
+    def _advance_to_next_connected_player(self):
+        # At most one full rotation is needed
+        for _ in range(len(self.players)):
+            self.active_player = self._step(self.active_player)
+
+            if self.get_player(self.active_player).is_connected:
+                return
+
+        raise RuntimeError("Could not find a connected player!")
+
     def advance_turn(self, draw_amount=0):
-        self.active_player = self._step(self.active_player)
+        self._advance_to_next_connected_player()
 
         if draw_amount > 0:
             player = self.get_player(self.active_player)
             player.deal(draw_amount)
-            self.active_player = self._step(self.active_player)
+
+            # The player who drew loses their turn
+            self._advance_to_next_connected_player()

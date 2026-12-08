@@ -15,7 +15,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 
 from src.client.server_handler import server_handler
 from src.client.ui_manager import ui_consumer
-from src.client.client_protocol import send_draw_request, send_game_start, send_play_request
+from src.client.client_protocol import send_draw_request, send_game_start, send_play_request, send_connect_request
 
 def parse_args():
 
@@ -138,8 +138,16 @@ def main():
     )
     connection_handler.start()
 
+    send_connect_request(outgoing, -1)
+
     init_message = incoming.get()
     my_id = -1
+
+    if not init_message:
+        print("No response recieved from server! Closing client connection...")
+        stop.set()
+        connection_handler.join(timeout=2)
+        sys.exit(0)
 
     if init_message.get("msg_type") == "CONNECTED":
         my_id = init_message.get("player_id")

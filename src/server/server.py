@@ -5,15 +5,13 @@
 #The main thread listens to the queue and either adds that new client connection to it's list or starts the game and ends the
 #listener thread.
 
-import socket
 import threading
 import queue
 import argparse
-import time
 import sys
 
 from src.models.game import Game
-from .client_handler import client_handler
+from .connection_handler import connection_handler
 from . import server_protocol
 
 def parse_args():
@@ -32,58 +30,9 @@ def parse_args():
 
     return args
 
-def initialize_listener(args):
-    listener = socket.socket(
-        socket.AF_INET,
-        socket.SOCK_STREAM
-    )
 
-    listener.setsockopt(
-        socket.SOL_SOCKET,
-        socket.SO_REUSEADDR,
-        1
-    )
-
-    listener.bind(("0.0.0.0", args.port))
-    listener.listen()
-
-    print(f"UNO Server Listening on 0.0.0.0:{args.port}")
-
-    return listener
-
-def listener_thread(listener_socket, from_clients, game, stop):
-    listener_socket.settimeout(1.0)
-
-    try:
-        while not game.started:
-            try:
-                client_socket, address = listener_socket.accept()
-
-                to_client = queue.Queue()
-
-                client_thread = threading.Thread(
-                    target=client_handler,
-                    args=(
-                        to_client,
-                        from_clients,
-                        client_socket,
-                        address,
-                        stop
-                    ),
-                    daemon=True
-                )
-
-                from_clients.put(("listener", to_client))
-                client_thread.start()
-
-            except socket.timeout:
-                continue
-
-    finally:
-        listener_socket.close()
-
-def process_lobby(from_clients, to_clients, game):
-    source, message = from_clients.get()
+def parse_pre_game_requests(from_threads, to_clients, game):
+    source, message = from_threads.get()
 
     if source == "listener":
         try:
@@ -105,25 +54,101 @@ def process_lobby(from_clients, to_clients, game):
         else:
             server_protocol.send_error_msg(to_clients[source], "Game has not yet begun.")
 
-def process_game(from_clients, to_clients, game):
-    source, message = from_clients.get()
 
-    if message.get("msg_type") == "DRAW":
-        try:
-            game.draw(source, message.get("amount"))
+def parse_mid_game_requests(from_threads, to_clients, to_conn_handler, game):
+    error_destination, message = from_threads.get()
+
+    try:
+        if message.get("msg_type") == "CONNECTION":
+            handle_connect_request(message, to_clients, game)
+        elif message.get("msg_type") == "CONNECTED":
+            handle_connected_notif(message, to_conn_handler, to_clients, game)
+        elif message.get("msg_type") == "DISCONNECTED":
+            handle_disconnect_notif(message, to_clients, game)
+        elif message.get("msg_type") == "DRAW":
+            handle_draw_request(error_destination, message, to_clients, game)
+        elif message.get("msg_type") == "PLAY":
+            handle_play_request(error_destination, message, to_clients, game)
+        elif message.get("msg_type") == "ERROR":
+            raise RuntimeError(message.get("message"))
+        else:
+            raise ValueError(f"Unrecognized message type: {message.get('msg_type')}")
+
+    except (RuntimeError, TypeError, ValueError) as msg:
+        if isinstance(error_destination, int):
+            server_protocol.send_error_msg(to_clients[error_destination], str(msg))
+        elif error_destination == "listener":
+            server_protocol.send_error_msg(to_conn_handler, str(msg))
+        elif error_destination == "server":
+            print(f"ERROR: {msg}")
+        else:
+            print(f"ERROR: erroneous message recieved for an unrecognized destination {error_destination}, {msg}")
+
+
+def handle_draw_request(source, message, to_clients, game):
+    if game.paused:
+        raise RuntimeError("Game is paused!")
+
+    game.draw(source, message.get("amount"))
+    server_protocol.send_state_update(to_clients, game)
+
+def handle_play_request(source, message, to_clients, game):
+    if game.paused:
+        raise RuntimeError("Game is paused!")
+
+    game.play_card(source, message.get("card_index"), message.get("chosen_color"))
+    server_protocol.send_state_update(to_clients, game)
+
+def handle_connect_request(message, to_clients, game):
+    player_id = message.get("player_id")
+
+    if type(player_id) is not int:
+        raise ValueError("Player ID must be an integer!")
+
+    if player_id not in [-1, 1, 2, 3, 4]:
+        raise ValueError(f"Player id {player_id} is not a valid id!")
+
+    disconnected_player_ids = game.get_disconnected_player_ids()
+
+    if not disconnected_player_ids:
+        raise ValueError("There are no player sessions to reconnect to!")
+
+    if player_id == -1:
+        player_id = disconnected_player_ids[0]
+    elif player_id not in disconnected_player_ids:
+        raise ValueError(f"Player {player_id} is not disconnected.")
+
+    to_clients[player_id].put(message)
+
+def handle_connected_notif(message, output, to_clients, game):
+    player_id = message.get("player_id")
+    server_protocol.send_connected_msg(output, player_id)
+
+    game.get_player(player_id).is_connected = True
+
+    disconnected_player_ids = game.get_disconnected_player_ids()
+    connected_players = len(game.players) - len(disconnected_player_ids)
+
+    if connected_players >= 2:
+        game.paused = False
+
+        if not game.get_player(game.active_player).is_connected:
+            game.advance_turn()
             server_protocol.send_state_update(to_clients, game)
-        except (RuntimeError, TypeError, ValueError) as msg:
-            server_protocol.send_error_msg(to_clients[source], str(msg))
-    elif message.get("msg_type") == "PLAY":
-        try:
-            game.play_card(source, message.get("card_index"), message.get("chosen_color"))
-            server_protocol.send_state_update(to_clients, game)
-        except (RuntimeError, ValueError, TypeError) as msg:
-            server_protocol.send_error_msg(to_clients[source], str(msg))
-    elif message.get("msg_type") == "ERROR":
-        server_protocol.send_error_msg(to_clients[source], message.get("message"))
-    else:
-        server_protocol.send_error_msg(to_clients[source], "Unrecognized message type.")
+
+def handle_disconnect_notif(message, to_clients, game):
+    player_id = message.get("player_id")
+    game.get_player(player_id).is_connected = False
+
+    disconnected_player_ids = game.get_disconnected_player_ids()
+    connected_players = len(game.players) - len(disconnected_player_ids)
+
+    if connected_players < 2:
+        game.paused = True
+    elif game.active_player == player_id:
+        game.advance_turn()
+        server_protocol.send_state_update(to_clients, game)
+
 
 def join_all_other_threads(timeout=None):
     current = threading.current_thread()
@@ -131,32 +156,34 @@ def join_all_other_threads(timeout=None):
         if t is not current:
             t.join(timeout=timeout)
 
+
 def main():
     args = parse_args()
-    listener_socket = initialize_listener(args)
-    from_clients = queue.Queue()
+    from_threads = queue.Queue()
     to_clients = {}
+    to_conn_handler = queue.Queue()
     game = Game()
     stop = threading.Event()
 
-    listener = threading.Thread(
-        target=listener_thread,
+    conn_handler = threading.Thread(
+        target=connection_handler,
         args=(
-            listener_socket,
-            from_clients,
+            args,
             game,
-            stop
+            stop,
+            from_threads,
+            to_conn_handler
         ),
         daemon=True
     )
-    listener.start()
+    conn_handler.start()
 
     print("Waiting for players...")
     while not game.started:
-        process_lobby(from_clients, to_clients, game)
+        parse_pre_game_requests(from_threads, to_clients, game)
 
     while not game.finished:
-        process_game(from_clients, to_clients, game)
+        parse_mid_game_requests(from_threads, to_clients, to_conn_handler, game)
 
     server_protocol.send_game_over(to_clients, game)
     join_all_other_threads()

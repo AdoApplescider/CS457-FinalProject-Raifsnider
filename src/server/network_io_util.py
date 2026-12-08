@@ -27,24 +27,3 @@ def receive_from_socket(client_socket, buffer):
 
     return messages, buffer
 
-
-def send_generic_msg(msg, client_socket):
-    try:
-        serialized_msg = json.dumps(msg) + "\n"
-        client_socket.sendall(serialized_msg.encode("utf-8"))
-        print(msg)
-
-    except (TypeError, ValueError) as e:
-        raise ValueError(f"Invalid message format: {e}")
-
-    except OSError as e:
-        raise ConnectionError(f"Failed to send message: {e}")
-
-
-def send_error(msg, client_socket):
-    send_generic_msg(msg, client_socket)
-
-    if msg.get("ends_conn", False):
-        return False
-
-    return True

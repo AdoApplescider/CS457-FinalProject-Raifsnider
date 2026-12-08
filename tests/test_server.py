@@ -2,7 +2,7 @@ import queue
 
 from unittest.mock import MagicMock
 
-from src.server.server import process_lobby
+from src.server.server import parse_pre_game_requests
 
 def test_player_connection():
     from_clients = queue.Queue()
@@ -15,7 +15,7 @@ def test_player_connection():
 
     from_clients.put(("listener", fake_client_queue))
 
-    process_lobby(from_clients, to_clients, game)
+    parse_pre_game_requests(from_clients, to_clients, game)
 
     assert 1 in to_clients
     assert to_clients[1] is fake_client_queue

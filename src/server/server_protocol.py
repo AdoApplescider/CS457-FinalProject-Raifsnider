@@ -1,12 +1,37 @@
 #This file holds all the methods which construct valid JSONs for communicating between server and client.
 
-def send_connected_msg(to_client, player_id):
+import queue
+import json
+import socket
+
+def send_client_msg(client_socket, msg):
+    try:
+        serialized_msg = json.dumps(msg) + "\n"
+        client_socket.sendall(serialized_msg.encode("utf-8"))
+        print(msg)
+
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"Invalid message format: {e}")
+
+    except OSError as e:
+        raise ConnectionError(f"Failed to send message: {e}")
+
+
+def send_connected_msg(output, player_id):
     msg = {
             "msg_type": "CONNECTED",
             "player_id": player_id
         }
 
-    to_client.put(msg)
+    if isinstance(output, queue.Queue):
+        output.put(("listener", msg))
+
+    elif isinstance(output, socket.socket):
+        send_client_msg(output, msg)
+
+    else:
+        raise TypeError("Output must be a queue or socket.")
+
 
 def send_game_over(to_clients, game):
     player_hand_sizes = sorted(
@@ -22,14 +47,22 @@ def send_game_over(to_clients, game):
     for player in game.players:
             to_clients[player.id].put(msg)
 
-def send_error_msg(to_client, msg, ends_conn=False):
+def send_error_msg(output, msg, ends_conn=False):
     error = {
         "msg_type": "ERROR",
         "msg": msg,
         "ends_conn": ends_conn
     }
 
-    to_client.put(error)
+    if isinstance(output, queue.Queue):
+        output.put(("server", error))
+
+    elif isinstance(output, socket.socket):
+        send_client_msg(output, msg)
+
+    else:
+        raise TypeError("Output must be a queue or socket.")
+
 
 def send_state_update(to_clients, game):
     n = len(game.players)
