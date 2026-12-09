@@ -41,24 +41,19 @@ def parse_args():
 
 
 def resolve_server(hostname, port):
-
     try:
         addresses = socket.getaddrinfo(
             hostname,
             port,
+            family=socket.AF_INET,
             type=socket.SOCK_STREAM
         )
 
         print(f"Successfully resolved hostname: {hostname}")
-
         return addresses
 
-    except socket.gaierror:
-        print(
-            f"ERROR: Could not resolve server hostname '{hostname}'.\n"
-            "Please check your hostname and your router's DNS configuration."
-        )
-
+    except socket.gaierror as e:
+        print(f"DNS resolution failed: {e}")
         sys.exit(1)
 
 
