@@ -111,13 +111,14 @@ def handle_mid_game_connection(listener_socket, to_server, from_server):
         client_socket.settimeout(0.5)
 
         messages, _ = receive_from_socket(client_socket, b"")
-        msg = messages[0]
+        if messages:
+            msg = messages[0]
 
-        if msg.get("msg_type") == "CONNECT":
-            player_id = msg.get("player_id")
-            request_reconnect(client_socket, to_server, from_server, player_id)
-        else:
-            raise ValueError(f"Invalid initial request type of '{msg.get('msg_type')}'")
+            if msg.get("msg_type") == "CONNECT":
+                player_id = msg.get("player_id")
+                request_reconnect(client_socket, to_server, from_server, player_id)
+            else:
+                raise ValueError(f"Invalid initial request type of '{msg.get('msg_type')}'")
 
     except socket.timeout:
         return
